@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+<meta name="color-scheme" content="dark" />
+<meta name="theme-color" content="#000000" />
+<title>Mimu Store</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script>
+(function () {
+  var light = false;
+  try {
+    var m = /[#&]tgWebAppThemeParams=([^&]*)/.exec(location.hash);
+    if (m) {
+      var bg = JSON.parse(decodeURIComponent(m[1])).bg_color;
+      if (/^#[0-9a-f]{6}$/i.test(bg)) { var n = parseInt(bg.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255; light = Math.sqrt(0.299*r*r + 0.587*g*g + 0.114*b*b) >= 120; }
+    } else light = window.matchMedia("(prefers-color-scheme: light)").matches;
+  } catch (e) {}
+  if (light) {
+    document.documentElement.setAttribute("data-theme", "light");
+    document.querySelector('meta[name="color-scheme"]').setAttribute("content", "light");
+    document.querySelector('meta[name="theme-color"]').setAttribute("content", "#f2f2f7");
+  }
+})();
+</script>
+<style>html,body{background:#000}html[data-theme=light],html[data-theme=light] body{background:#f2f2f7}</style>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div id="root"><div class="boot"><div class="mark">m</div></div></div>
+<div id="layer"></div>
+<script src="/app.js" defer></script>
+</body>
+</html>
