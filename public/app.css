@@ -272,3 +272,13 @@ body::before{display:none}
 .ohero{display:grid;place-items:center;width:96px;height:96px;margin:8px auto 0;border-radius:30px;background:var(--color-chip)}
 .row .ic.oic{border-radius:14px}
 .neg{color:#ff5d73}.pos{color:#3ddc97}.price.neg .cur,.price.pos .cur{color:inherit;opacity:.7}
+
+/* неоплаченный платёж: красная обводка и подчёркивание */
+.row.due{box-shadow:inset 0 0 0 1.5px var(--color-danger)!important;background:rgba(255,93,115,.1)}
+.row.due .t1{text-decoration:underline;text-decoration-color:var(--color-danger);text-decoration-thickness:2px;text-underline-offset:3px}
+.btn.danger{background:var(--color-danger)!important;color:#fff!important}
+/* шторка: тянется пальцем */
+.sheet{touch-action:pan-y;overscroll-behavior:contain}
+/* фон профиля как у NFT в Telegram: на всю ширину, плавно уходит в страницу */
+.pbg.nftbg{border-radius:0;margin-bottom:0;-webkit-mask-image:linear-gradient(180deg,#000 82%,transparent);mask-image:linear-gradient(180deg,#000 82%,transparent);padding-bottom:30px}
+.pbg.nftbg .pat{mix-blend-mode:soft-light}

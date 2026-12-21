@@ -6,6 +6,7 @@ import path from 'node:path';
 import { ROOT, UPLOADS, DEFAULTS, setting, setSetting, touchUser, getUser, users, balance, spend, credit, orders, topups, ledger, nft, nextNftId, uid as newId, addOrder, updOrder, now, round2, save } from './lib/store.js';
 import { startRates, ratesInfo, tonBuyRate, usdRate } from './lib/rates.js';
 import * as lolz from './lib/lolz.js';
+import * as shared from './lib/shared.js';
 import * as fragment from './lib/fragment.js';
 import * as ton from './lib/ton.js';
 import * as pay from './lib/payments.js';
@@ -32,7 +33,14 @@ function tgUser(req) {
   if (!PROD) return { id: String(req.header('x-dev-user-id') || '100000001'), username: 'local', first_name: 'Local', photo_url: '' };
   throw Error('Откройте магазин из Telegram');
 }
-const user = (req, res, next) => { try { const u = tgUser(req); touchUser(u); req.user = { ...u, ...getUser(u.id), photo_url: u.photo_url }; req.uid = u.id; next(); } catch (e) { res.status(401).json({ error: e.message }); } };
+const user = async (req, res, next) => {
+  try {
+    const u = tgUser(req); touchUser(u);
+    const row = await shared.syncUser(u, getUser(u.id));           // общий баланс и блокировка с ботом
+    if (shared.isBanned(row)) return res.status(403).json({ error: 'Аккаунт заблокирован' });
+    req.user = { ...u, ...getUser(u.id), photo_url: u.photo_url }; req.uid = u.id; next();
+  } catch (e) { res.status(401).json({ error: e.message }); }
+};
 const isAdmin = id => adminIds().includes(String(id));
 const fail = (res, msg, code = 400) => res.status(code).json({ error: msg });
 const locks = new Set();
@@ -135,6 +143,7 @@ app.get('/api/history', user, (req, res) => {
     if (o.status === 'refunded') out.push({ t: 'refund', id: o.id + '_r', amount: o.amount, at: o.updated_at || o.created_at, title: o.title, slug: o.data?.slug || '', kind: o.kind, order_id: o.id });
   }
   for (const t of Object.values(topups())) if (t.uid === uidv && t.status === 'paid') out.push({ t: 'topup', id: t.id, method: t.method, amount: t.amount, at: t.paid_at || t.created_at });
+  for (const t of pay.pendingFor(uidv)) out.push({ t: 'pending', id: t.id, method: t.method, amount: t.amount, at: t.created_at, view: pay.topupView(t) });
   for (const l of ledger()) if (l.uid === uidv) out.push({ t: 'admin', id: l.id, amount: l.amount, at: l.at, note: l.note || '' });
   out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
   res.json({ items: out.slice(0, 300) });
@@ -169,14 +178,31 @@ app.post('/api/accounts/buy', user, async (req, res) => {
     if (!bought) { credit(req.uid, price); notifyAdmins(`⚠️ Lolz отказал в покупке (ID ${req.uid}, ${c.code}). ${esc(lastErr?.message)}\nЕсли «недостаточно средств» — пополните баланс Lolz.`); return fail(res, 'Не удалось купить — аккаунт только что забрали. Деньги возвращены, попробуйте ещё раз.', 409); }
     let phone = lolz.itemPhone(bought.res.item || bought.res);
     if (!phone) { try { phone = lolz.itemPhone((await lolz.getItem(bought.id)).item || {}); } catch { /* ниже подставим id */ } }
-    const o = addOrder({ id: newId('ord'), uid: req.uid, kind: 'account', title: `Telegram аккаунт ${c.flag} ${c.name}`, amount: price, status: 'delivered', data: { item: bought.id, phone: phone || `Lolz #${bought.id}`, cost: bought.cost } });
+    const o = addOrder({ id: newId('ord'), uid: req.uid, kind: 'account', title: `Telegram аккаунт ${c.flag} ${c.name}`, amount: price, status: 'delivered', data: { item: bought.id, pid: await shared.addPurchase({ uid: req.uid, country: c.code, phone: phone || '', item: bought.id, price }), phone: phone || `Lolz #${bought.id}`, cost: bought.cost } });
     notifyAdmins(`🛒 <b>Продажа: аккаунт</b>\nID <code>${req.uid}</code> · ${c.flag} ${c.name} · <code>${esc(o.data.phone)}</code>\n${price} ₴ · себестоимость ${bought.cost} ₴ · прибыль ${round2(price - bought.cost)} ₴`);
     res.json({ ok: true, order: orderOut(o) });
   } finally { locks.delete(req.uid); }
 });
-const ownAccount = (req, res) => { const o = orders()[req.params.id]; if (!o || o.uid !== req.uid || o.kind !== 'account' || !o.data?.item) { fail(res, 'Не найдено', 404); return null; } return o; };
-app.post('/api/orders/:id/code', user, async (req, res) => { const o = ownAccount(req, res); if (!o) return; try { const code = await lolz.loginCode(o.data.item); res.json({ code }); } catch (e) { fail(res, e.message, 502); } });
-app.post('/api/orders/:id/reset', user, async (req, res) => { const o = ownAccount(req, res); if (!o) return; try { await lolz.resetSessions(o.data.item); res.json({ ok: true }); } catch (e) { fail(res, e.message, 502); } });
+// id аккаунта на Lolz: свой заказ (ord_…) или покупка из общей базы (p_<id>, в т.ч. сделанная в боте)
+async function accountItem(req, res) {
+  const id = String(req.params.id);
+  if (id.startsWith('p_')) { const p = await shared.getPurchase(req.uid, id.slice(2)), m = p && /^lolz:(\d+)/.exec(p.logins || ''); if (m) return m[1]; fail(res, 'Не найдено', 404); return null; }
+  const o = orders()[id]; if (!o || o.uid !== req.uid || o.kind !== 'account' || !o.data?.item) { fail(res, 'Не найдено', 404); return null; } return o.data.item;
+}
+app.post('/api/orders/:id/code', user, async (req, res) => { const it = await accountItem(req, res); if (!it) return; try { res.json({ code: await lolz.loginCode(it) }); } catch (e) { fail(res, e.message, 502); } });
+app.post('/api/orders/:id/reset', user, async (req, res) => { const it = await accountItem(req, res); if (!it) return; try { await lolz.resetSessions(it); res.json({ ok: true }); } catch (e) { fail(res, e.message, 502); } });
+// «Мои аккаунты»: покупки из общей базы (мини-апп + бот) и локальные заказы без записи в общей базе
+app.get('/api/myaccounts', user, async (req, res) => {
+  const cs = setting('countries'), seen = new Set(), out = [];
+  for (const p of await shared.listPurchases(req.uid)) {
+    const m = /^lolz:(\d+)/.exec(p.logins || ''); if (!m) continue; seen.add(m[1]);
+    const c = cs.find(x => x.code === String(p.country_code || '').toUpperCase());
+    out.push({ id: 'p_' + p.id, kind: 'account', title: `Telegram аккаунт ${c ? c.flag + ' ' + c.name : (p.country_code || '')}`.trim(), amount: Number(p.price_paid) || 0, status: p.status === 'refunded' ? 'refunded' : 'delivered', phone: p.phone_number || `Lolz #${m[1]}`, created_at: p.purchase_date, slug: '', recipient: '', text: '', note: '' });
+  }
+  for (const o of Object.values(orders())) if (o.uid === req.uid && o.kind === 'account' && o.data?.item && !seen.has(String(o.data.item))) out.push(orderOut(o));
+  out.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  res.json({ items: out });
+});
 
 // --- Stars / Premium (Fragment) ---
 function fragParams(body) {

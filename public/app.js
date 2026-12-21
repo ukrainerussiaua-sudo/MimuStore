@@ -119,7 +119,7 @@ V.nft = async () => {
 V.topup = async () => {
   const t = S.boot.topup, pend = await api('/api/topup/pending').then(d => d.items).catch(() => []), none = !t.mono && !t.crypto && !t.ton;
   S.pendList = pend;
-  return pageH('Пополнить баланс', 'Все суммы — в гривнах') + `<div class="wrap">${pend.map(p => `<button class="row" data-act="resume:${p.id}"><span class="ic">⏳</span><span class="tx"><span class="t1 block">Неоплаченный счёт · ${fmt(p.amount)} ₴</span><span class="t2 block">${METHOD[p.method][1]} · нажмите, чтобы продолжить</span></span><span class="go">›</span></button>`).join('')}<div class="card"><p class="lbl" style="margin-left:0">Сумма, ₴ (от ${t.min})</p><input id="amt" class="inp" inputmode="decimal" placeholder="${t.min}" value="${t.min}"><div class="chips" style="margin-top:10px">${[50, 100, 200, 500, 1000].map(a => `<button class="chip" data-act="amt:${a}">${a}</button>`).join('')}</div></div>
+  return pageH('Пополнить баланс', 'Все суммы — в гривнах') + `<div class="wrap">${pend.map(p => `<button class="row due" data-act="resume:${p.id}"><span class="ic">⏳</span><span class="tx"><span class="t1 block">Неоплаченный счёт · ${fmt(p.amount)} ₴</span><span class="t2 block">${METHOD[p.method][1]} · нажмите, чтобы продолжить</span></span><span class="go">›</span></button>`).join('')}<div class="card"><p class="lbl" style="margin-left:0">Сумма, ₴ (от ${t.min})</p><input id="amt" class="inp" inputmode="decimal" placeholder="${t.min}" value="${t.min}"><div class="chips" style="margin-top:10px">${[50, 100, 200, 500, 1000].map(a => `<button class="chip" data-act="amt:${a}">${a}</button>`).join('')}</div></div>
   ${none ? '<div class="empty">Способы оплаты пока не настроены</div>' : ''}
   ${t.mono ? `<button class="row" data-act="pay:mono"><span class="ic">${ico(S.boot.icons.mono, '💳', 28)}</span><span class="tx"><span class="t1 block">Карта Monobank</span><span class="t2 block">Автозачисление за 1–2 минуты</span></span><span class="go">›</span></button>` : ''}
   ${t.crypto ? `<button class="row" data-act="pay:crypto"><span class="ic">${ico(S.boot.icons.crypto, '🪙', 28)}</span><span class="tx"><span class="t1 block">Crypto Bot</span><span class="t2 block">USDT по курсу, автозачисление</span></span><span class="go">›</span></button>` : ''}
@@ -132,14 +132,36 @@ V.orders = async () => {
   S.hist = d.items;
   const when = s => new Date(s).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const rows = d.items.map((h, i) => {
-    let icon, title, sub = when(h.at), tag = '', act = `tx:${i}`;
+    let icon, title, sub = when(h.at), tag = '', act = `tx:${i}`, due = false;
     if (h.t === 'order') { const o = h.order, np = o.kind === 'nft' ? nftParts(o.slug, o.title) : null; icon = orderIcon(o, 46); title = np ? np.name + (np.num ? ' #' + np.num : '') : String(o.title).replace(/^[^\p{L}\p{N}]+/u, ''); if (o.recipient) sub += ' · ' + esc(o.recipient); const s = st[o.status] || [o.status, '']; tag = `<span class="tag ${s[1]}">${s[0]}</span>`; act = `order:${o.id}`; }
+    else if (h.t === 'pending') { const m = MIC[h.method] || ['', '💰', 'Пополнение'], left = Math.max(0, Math.ceil((Date.parse(h.view.expires_at) - Date.now()) / 60000)); icon = ico(S.boot.icons[m[0]] || '', m[1], 28); title = 'Не оплачен · ' + m[2]; sub += ` · осталось ${left} мин`; tag = '<span class="tag bad">Ожидает оплаты</span>'; act = `pend:${i}`; due = true; }
     else if (h.t === 'topup') { const m = MIC[h.method] || ['', '💰', 'Пополнение']; icon = ico(S.boot.icons[m[0]] || '', m[1], 28); title = 'Пополнение · ' + m[2]; }
     else if (h.t === 'refund') { icon = ico(S.boot.icons.refund || '', '↩️', 28); title = 'Возврат · ' + String(h.title).replace(/^[^\p{L}\p{N}]+/u, ''); }
     else { icon = ico(S.boot.icons.admin || '', '🛠', 28); title = h.amount >= 0 ? 'От администратора' : 'Списание админом'; if (h.note) sub += ' · ' + esc(h.note); }
-    return `<button class="row" data-act="${act}"><span class="ic oic">${icon}</span><span class="tx"><span class="t1 block truncate">${esc(title)}</span><span class="t2 block">${sub}</span></span><span style="text-align:right"><span class="price block ${h.amount < 0 ? 'neg' : 'pos'}">${sgn(h.amount)}<span class="cur">₴</span></span>${tag ? `<span style="display:block;margin-top:4px">${tag}</span>` : ''}</span></button>`;
+    return `<button class="row${due ? ' due' : ''}" data-act="${act}"><span class="ic oic">${icon}</span><span class="tx"><span class="t1 block truncate">${esc(title)}</span><span class="t2 block">${sub}</span></span><span style="text-align:right"><span class="price block ${due ? 'neg' : h.amount < 0 ? 'neg' : 'pos'}">${due ? fmt(h.amount) : sgn(h.amount)}<span class="cur">₴</span></span>${tag ? `<span style="display:block;margin-top:4px">${tag}</span>` : ''}</span></button>`;
   });
-  return pageH('История', d.items.length ? 'Покупки и пополнения' : 'Здесь появятся покупки и пополнения', false) + `<div class="wrap">${rows.length ? rows.join('') : '<div class="empty">Операций пока нет</div>'}</div>`;
+  const accBtn = `<button class="row" data-act="open:myaccs"><span class="ic">${ico(S.boot.icons.accounts || '', '✈️', 28)}</span><span class="tx"><span class="t1 block">Мои Telegram аккаунты</span><span class="t2 block">Номер, код входа, сброс сеансов</span></span><span class="go">›</span></button>`;
+  return pageH('История', d.items.length ? 'Покупки и пополнения' : 'Здесь появятся покупки и пополнения', false) + `<div class="wrap">${accBtn}${rows.length ? rows.join('') : '<div class="empty">Операций пока нет</div>'}</div>`;
+};
+function cancelPending(t, thenNew) {
+  dialog('Отменить платёж?', 'Если вы уже перевели деньги — не отменяйте платёж, а нажмите «Проверить оплату». Отменить этот платёж?', [
+    { label: 'Да, отменить', cls: 'danger', fn: async () => { try { await api(`/api/topup/${t.id}/cancel`, {}); if (S.pay && S.pay.id === t.id) { stopPay(); S.pay = null; } toast('Платёж отменён'); if (thenNew) { S.stack = ['topup']; } render(); } catch (e) { toast(e.message); } } },
+    { label: 'Назад', cls: 'sec' }]);
+}
+function showPending(h) {
+  const t = h.view, m = MIC[t.method] || ['', '💰', 'Пополнение'], left = Math.max(0, Math.ceil((Date.parse(t.expires_at) - Date.now()) / 60000));
+  const sh = sheet('', `<div class="ohero">${ico(S.boot.icons[m[0]] || '', m[1], 64)}</div><div class="nfthead"><b>Не оплачен · ${esc(m[2])}</b><span class="neg" style="opacity:1;font-size:26px;font-weight:800">${fmt(t.amount)} ₴</span></div>
+  <div class="card" style="margin-top:12px">${kv([['Дата и время', esc(fullDate(h.at))], ['Способ', esc(m[2])], ['Осталось', `${left} мин`], ['Статус', '<span class="tag bad">Ожидает оплаты</span>']])}</div>
+  <div class="stack"><button class="btn" id="pgo">Продолжить оплату</button><button class="btn danger" id="pcx">Отменить платёж</button><button class="btn sec" id="pnew">Отменить и создать новый</button></div>`);
+  sh.querySelector('.sheet').classList.add('nft');
+  $('#pgo', sh).onclick = () => { sh.close(); openPay(t); };
+  $('#pcx', sh).onclick = () => { sh.close(); cancelPending(t, false); };
+  $('#pnew', sh).onclick = () => { sh.close(); cancelPending(t, true); };
+}
+V.myaccs = async () => {
+  const d = await api('/api/myaccounts'); S.accs = d.items;
+  const when = x => { const t = Date.parse(x); return isNaN(t) ? '' : new Date(t).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }); };
+  return pageH('Мои Telegram аккаунты', d.items.length ? 'Нажмите на аккаунт — номер и код входа' : 'Купленные аккаунты появятся здесь') + `<div class="wrap">${d.items.length ? d.items.map((o, i) => `<button class="row" data-act="acc:${i}"><span class="ic">${ico(S.boot.icons.accounts || '', '✈️', 28)}</span><span class="tx"><span class="t1 block truncate">${esc(String(o.title).replace(/^[^\p{L}\p{N}]+/u, ''))}</span><span class="t2 block">${esc(o.phone || '')}${when(o.created_at) ? ' · ' + when(o.created_at) : ''}</span></span><span class="go">›</span></button>`).join('') : '<div class="empty">Вы ещё не покупали аккаунты</div>'}</div>`;
 };
 function showTx(h) {
   const m = h.t === 'topup' ? (MIC[h.method] || ['', '💰', 'Пополнение']) : null;
@@ -159,9 +181,9 @@ V.profile = async () => {
   try { S.style = await (await fetch('/api/tgstyle?t=' + Date.now(), { cache: 'no-store', headers: { 'x-telegram-init-data': (TG && TG.initData) || '' } })).json(); } catch (e) {}
   const b = S.boot, u = b.user, orders = (await api('/api/orders')).orders, spent = orders.filter(o => !['refunded'].includes(o.status)).reduce((a, o) => a + o.amount, 0);
   const days = Math.max(1, Math.floor((Date.now() - Date.parse(u.created_at || Date.now())) / 864e5)), st = S.style || {}, pr = st.profile, dark = document.documentElement.dataset.theme !== 'light';
-  const cols = pr ? (dark ? pr.dark : pr.light) : null, bg = cols ? `radial-gradient(130% 95% at 50% 26%,${cols[0]} 0%,${cols[1]} 100%)` : 'transparent';
+  const cols = pr ? (dark ? pr.dark : pr.light) : null, bg = cols ? `radial-gradient(circle farthest-corner at 50% 34%,${cols[0]} 0%,${cols[1]} 100%)` : 'transparent';
   const ava = u.photo_url ? `<img src="${esc(u.photo_url)}" alt="">` : esc((fullName(u).replace('@', '')[0] || 'M').toUpperCase());
-  return `<section class="pbg" style="background:${bg};padding-top:calc(var(--safe-top) + 14px)"><div id="pats"></div><div style="display:flex;flex-direction:column;align-items:center;padding:0 20px 24px;text-align:center;position:relative;z-index:1"><div class="ava" style="margin:10px 0 12px">${ava}</div>
+  return `<section class="pbg${cols ? ' nftbg' : ''}" style="background:${bg};padding-top:calc(var(--safe-top) + 14px)"><div id="pats"></div><div style="display:flex;flex-direction:column;align-items:center;padding:0 20px 24px;text-align:center;position:relative;z-index:1"><div class="ava" style="margin:10px 0 12px">${ava}</div>
   <h1 style="margin:0;font-size:28px;font-weight:800;letter-spacing:-.04em;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:${cols ? '#fff' : 'var(--color-ink)'}">${esc(fullName(u))}<span id="status" style="display:inline-block;width:26px;height:26px;vertical-align:-5px;margin-left:6px"></span></h1>
   <p style="margin:4px 0 12px;font-size:15px;color:${cols ? 'rgba(255,255,255,.75)' : 'var(--color-ink-dim)'}">${u.username ? '@' + esc(u.username) : 'ID ' + u.id}</p>
   <button data-act="topup" class="pill" style="background:rgba(255,255,255,.2);backdrop-filter:blur(8px);color:${cols ? '#fff' : 'var(--color-ink)'}">Баланс: ${money(u.balance)} ›</button></div></section>
@@ -214,7 +236,23 @@ async function decorateProfile() {
 // ───────── окна ─────────
 function sheet(title, body, onclose) {
   const layer = $('#layer'), el = document.createElement('div'); el.innerHTML = `<div class="scrim"></div><div class="sheet"><button class="x" aria-label="Закрыть">×</button><h2>${title}</h2><div class="sbody">${body}</div></div>`;
-  layer.appendChild(el); let done = 0; const close = () => { if (done) return; done = 1; el.classList.add('out'); setTimeout(() => el.remove(), 230); syncBack(); onclose && onclose(); }; el.querySelector('.scrim').onclick = close; el.querySelector('.x').onclick = close;
+  layer.appendChild(el); let done = 0; const box = el.querySelector('.sheet'), scrim = el.querySelector('.scrim');
+  const close = () => { if (done) return; done = 1; box.style.animation = 'none'; box.style.transform = ''; scrim.style.opacity = ''; el.classList.add('out'); setTimeout(() => el.remove(), 230); syncBack(); onclose && onclose(); };
+  scrim.onclick = close; el.querySelector('.x').onclick = close;
+  // свайп вниз: тянем шторку за любое место, если контент прокручен к началу (или за верхнюю полосу)
+  let y0 = 0, dy = 0, drag = false, t0 = 0;
+  box.addEventListener('touchstart', e => { if (done || e.touches.length !== 1) return; y0 = e.touches[0].clientY; dy = 0; drag = false; t0 = Date.now(); }, { passive: true });
+  box.addEventListener('touchmove', e => {
+    if (done) return; const d = e.touches[0].clientY - y0;
+    if (!drag) { const top = y0 - box.getBoundingClientRect().top < 56; if (d > 6 && (box.scrollTop <= 0 || top)) { drag = true; box.style.animation = 'none'; box.style.transition = 'none'; } else return; }
+    dy = Math.max(0, d); box.style.transform = `translateY(${dy}px)`; scrim.style.opacity = String(Math.max(0, 1 - dy / 420)); if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+  const end = () => {
+    if (!drag) return; drag = false; box.style.transition = '';
+    if (dy > 110 || (dy > 40 && dy / Math.max(1, Date.now() - t0) > .6)) return close();
+    box.style.transition = 'transform .3s var(--spring)'; box.style.transform = 'translateY(0)'; scrim.style.opacity = ''; setTimeout(() => { box.style.transition = ''; }, 320);
+  };
+  box.addEventListener('touchend', end); box.addEventListener('touchcancel', end);
   el.close = close; syncBack(); el.body = el.querySelector('.sbody'); hydrateEmoji(el); return el;
 }
 const busy = (btn, on) => { btn.disabled = on; if (on) { btn.dataset.t = btn.innerHTML; btn.innerHTML = '<span class="spin"></span>'; } else if (btn.dataset.t) btn.innerHTML = btn.dataset.t; };
@@ -346,7 +384,7 @@ V.pay = () => {
       ? `<div class="card">${kv([['К оплате', `<b style="font-size:20px">${t.amount_ton} TON</b>`], ['Зачислим', money(t.amount)], ['Курс', `${fmt(t.rate)} ₴ за 1 TON`], ['Адрес', `<span style="font-size:12px">${esc(t.address)}</span> <button data-c="${esc(t.address)}" style="color:var(--color-link)">копировать</button>`], ['Комментарий', `${esc(t.comment)} <button data-c="${esc(t.comment)}" style="color:var(--color-link)">копировать</button>`]])}</div><p class="muted" style="margin:10px 4px 0">Комментарий (ваш Telegram ID) обязателен — иначе платёж не найдётся. В Tonkeeper он подставится сам.</p>`
       : `<div class="card">${kv([['Сумма', money(t.amount)], ['К оплате', `<b>${fmt(t.usd)} ${esc(t.asset)}</b>`], ['Курс', `${fmt(t.rate)} ₴ за $1`]])}</div><p class="muted" style="margin:10px 4px 0">Оплатите счёт в Crypto Bot — баланс пополнится автоматически.</p>`;
   return pageH(m[1], 'Счёт ожидает оплаты', false) + `<div class="wrap">${body}<div class="card" style="text-align:center"><div class="muted">Осталось на оплату</div><div class="big" id="left" style="margin-top:4px">—</div></div>
-  <div class="stack" style="display:flex;flex-direction:column;gap:10px">${t.method === 'ton' ? '<button class="btn" data-act="tk">Оплатить в Tonkeeper</button>' : ''}${t.method === 'crypto' ? '<button class="btn" data-act="cb">Открыть Crypto Bot</button>' : ''}<button class="btn ${t.method === 'mono' ? '' : 'sec'}" id="chk" data-act="chk">Проверить оплату</button><p class="muted" id="pmsg" style="text-align:center;margin:0"></p><button class="btn sec" data-act="cancelpay">Отменить счёт</button><button class="btn sec" data-act="closepay">Позже (вернуться)</button></div></div>`;
+  <div class="stack" style="display:flex;flex-direction:column;gap:10px">${t.method === 'ton' ? '<button class="btn" data-act="tk">Оплатить в Tonkeeper</button>' : ''}${t.method === 'crypto' ? '<button class="btn" data-act="cb">Открыть Crypto Bot</button>' : ''}<button class="btn ${t.method === 'mono' ? '' : 'sec'}" id="chk" data-act="chk">Проверить оплату</button><p class="muted" id="pmsg" style="text-align:center;margin:0"></p><button class="btn danger" data-act="cancelpay">Отменить платёж</button><button class="btn sec" data-act="closepay">Позже (вернуться)</button></div></div>`;
 };
 function startPayTimer() {
   stopPay(); if (!S.pay) return;
@@ -390,7 +428,9 @@ document.addEventListener('click', async e => {
   if (act === 'cb') return openLink(S.pay.link);
   if (act === 'chk') return checkPay(el);
   if (act === 'closepay') { stopPay(); S.pay = null; S.stack = []; S.tab = 'home'; return render(); }
-  if (act === 'cancelpay') return dialog('Отменить счёт?', 'Если вы уже перевели деньги — не отменяйте счёт, а нажмите «Проверить оплату». Отменить этот счёт?', [{ label: 'Да, отменить', cls: 'danger', fn: async () => { try { await api(`/api/topup/${S.pay.id}/cancel`, {}); } catch (e) { toast(e.message); } stopPay(); S.pay = null; S.stack = ['topup']; render(); toast('Счёт отменён'); } }, { label: 'Назад', cls: 'sec' }]);
+  if (act === 'cancelpay') return dialog('Отменить платёж?', 'Если вы уже перевели деньги — не отменяйте платёж, а нажмите «Проверить оплату». Отменить этот платёж?', [{ label: 'Да, отменить', cls: 'danger', fn: async () => { try { await api(`/api/topup/${S.pay.id}/cancel`, {}); } catch (e) { toast(e.message); } stopPay(); S.pay = null; S.stack = ['topup']; render(); toast('Платёж отменён'); } }, { label: 'Назад', cls: 'sec' }]);
+  if (act === 'acc') return showOrder(S.accs[Number(arg)]);
+  if (act === 'pend') return showPending(S.hist[Number(arg)]);
   if (act === 'tx') return showTx(S.hist[Number(arg)]);
   if (act === 'order') { try { showOrder(await api('/api/orders/' + arg)); } catch (err) { toast(err.message); } return; }
   if (act === 'copyid') return copy(S.boot.user.id);
@@ -401,5 +441,6 @@ document.addEventListener('click', async e => {
   $('#root').innerHTML = '<div class="empty" style="padding-top:40vh"><div class="spin" style="margin:0 auto"></div></div>';
   try { await refreshBoot(); } catch (e) { $('#root').innerHTML = `<div class="empty" style="padding-top:35vh">${esc(e.message)}</div>`; return; }
   fetch('/api/tgstyle', { cache: 'no-store', headers: { 'x-telegram-init-data': (TG && TG.initData) || '' } }).then(r => r.json()).then(s => { S.style = s; if (S.tab === 'profile' && !S.stack.length) render(); }).catch(() => {});
+  const dl = new URLSearchParams(location.search).get('open'); if (['accounts', 'stars', 'premium', 'nft', 'topup', 'myaccs'].includes(dl)) S.stack = [dl];
   render();
 })();
